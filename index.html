@@ -1,0 +1,897 @@
+<!doctype html>
+<html lang="en" class="h-full">
+ <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>mBlock Blocks Discovery</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="/_sdk/element_sdk.js"></script>
+  <script src="/_sdk/data_sdk.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <style>
+    body {
+      box-sizing: border-box;
+    }
+    * {
+      font-family: 'Fredoka', sans-serif;
+    }
+    .block-motion { background: linear-gradient(135deg, #4C97FF 0%, #3373CC 100%); }
+    .block-looks { background: linear-gradient(135deg, #9966FF 0%, #774DCB 100%); }
+    .block-sound { background: linear-gradient(135deg, #CF63CF 0%, #A63DA6 100%); }
+    .block-events { background: linear-gradient(135deg, #FFBF00 0%, #CC9900 100%); }
+    .block-control { background: linear-gradient(135deg, #FFAB19 0%, #CF8B17 100%); }
+    .block-sensing { background: linear-gradient(135deg, #5CB1D6 0%, #4A90AB 100%); }
+    
+    .mblock-shape {
+      clip-path: polygon(0 4px, 4px 4px, 4px 0, calc(100% - 4px) 0, calc(100% - 4px) 4px, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 4px calc(100% - 4px), 0 calc(100% - 4px));
+      border-radius: 8px;
+    }
+    
+    .draggable {
+      cursor: grab;
+      user-select: none;
+      touch-action: none;
+    }
+    .draggable:active {
+      cursor: grabbing;
+    }
+    .drop-zone {
+      transition: all 0.3s ease;
+    }
+    .drop-zone.highlight {
+      transform: scale(1.05);
+      box-shadow: 0 0 20px rgba(76, 151, 255, 0.6);
+    }
+    .star {
+      animation: starPop 0.5s ease-out forwards;
+    }
+    @keyframes starPop {
+      0% { transform: scale(0) rotate(-180deg); opacity: 0; }
+      50% { transform: scale(1.3) rotate(10deg); }
+      100% { transform: scale(1) rotate(0deg); opacity: 1; }
+    }
+    @keyframes bounce {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-10px); }
+    }
+    .bounce {
+      animation: bounce 0.6s ease-in-out infinite;
+    }
+    @keyframes confetti {
+      0% { transform: translateY(0) rotate(0deg); opacity: 1; }
+      100% { transform: translateY(100px) rotate(720deg); opacity: 0; }
+    }
+    .confetti-piece {
+      position: absolute;
+      width: 10px;
+      height: 10px;
+      animation: confetti 1s ease-out forwards;
+    }
+    .level-card {
+      transition: all 0.3s ease;
+    }
+    .level-card:hover:not(.locked) {
+      transform: translateY(-5px);
+    }
+    .locked {
+      filter: grayscale(0.5);
+      opacity: 0.7;
+    }
+  </style>
+  <style>@view-transition { navigation: auto; }</style>
+ </head>
+ <body class="h-full overflow-auto">
+  <div id="app" class="min-h-full w-full" style="background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);"><!-- Welcome Screen -->
+   <div id="welcome-screen" class="min-h-full flex flex-col items-center justify-center p-6">
+    <div class="text-center max-w-lg">
+     <div class="text-6xl mb-4">
+      🤖
+     </div>
+     <h1 id="main-title" class="text-4xl md:text-5xl font-bold text-white mb-4">mBlock Blocks Discovery</h1>
+     <p id="welcome-text" class="text-xl text-blue-200 mb-8">Learn coding blocks through fun puzzles!</p>
+     <div class="bg-white/10 backdrop-blur rounded-2xl p-6 mb-6"><label class="block text-white text-lg mb-2">What's your name, explorer?</label> <input type="text" id="player-name-input" placeholder="Enter your name" class="w-full px-4 py-3 rounded-xl text-lg bg-white/90 text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-blue-400">
+     </div><button id="start-btn" onclick="startGame()" class="px-8 py-4 text-xl font-bold text-white rounded-2xl shadow-lg transform hover:scale-105 transition-all" style="background: linear-gradient(135deg, #4C97FF 0%, #3373CC 100%);"> 🚀 Start Adventure! </button>
+    </div>
+   </div><!-- Level Select Screen -->
+   <div id="level-screen" class="min-h-full p-6 hidden">
+    <div class="max-w-4xl mx-auto">
+     <div class="flex items-center justify-between mb-6">
+      <div>
+       <h2 class="text-2xl font-bold text-white">Hello, <span id="player-display">Explorer</span>! 👋</h2>
+       <p class="text-blue-200">Choose your level</p>
+      </div>
+      <div class="flex items-center gap-2 bg-white/10 px-4 py-2 rounded-xl"><span class="text-2xl">⭐</span> <span id="total-stars" class="text-xl font-bold text-yellow-400">0</span>
+      </div>
+     </div>
+     <div id="levels-grid" class="grid grid-cols-2 md:grid-cols-3 gap-4"><!-- Levels will be generated here -->
+     </div>
+     <div class="mt-6 text-center"><button onclick="resetProgress()" class="text-sm text-blue-300 hover:text-white transition-colors"> 🔄 Reset Progress </button>
+     </div>
+    </div>
+   </div><!-- Game Screen -->
+   <div id="game-screen" class="min-h-full p-4 hidden">
+    <div class="max-w-4xl mx-auto"><!-- Header -->
+     <div class="flex items-center justify-between mb-4"><button onclick="showLevelSelect()" class="flex items-center gap-2 text-white hover:text-blue-300 transition-colors"> <span class="text-2xl">←</span> <span>Back</span> </button>
+      <div class="flex items-center gap-2"><span id="level-indicator" class="bg-white/20 px-4 py-1 rounded-full text-white font-bold">Level 1</span>
+       <div id="level-stars" class="flex gap-1"><!-- Stars will appear here -->
+       </div>
+      </div>
+     </div><!-- Instruction Card -->
+     <div class="bg-white/10 backdrop-blur rounded-2xl p-4 mb-4">
+      <div class="flex items-start gap-3">
+       <div class="text-3xl">
+        💡
+       </div>
+       <div>
+        <h3 id="level-title" class="text-xl font-bold text-white mb-1">Level Title</h3>
+        <p id="level-instruction" class="text-blue-200">Instructions here...</p>
+       </div>
+      </div>
+     </div><!-- Game Area -->
+     <div id="game-area" class="bg-white/5 rounded-2xl p-4 min-h-64"><!-- Dynamic game content -->
+     </div><!-- Feedback Area -->
+     <div id="feedback-area" class="mt-4 text-center hidden">
+      <div id="feedback-content" class="bg-green-500/20 rounded-2xl p-6"><!-- Feedback content -->
+      </div>
+     </div>
+    </div>
+   </div><!-- Completion Modal -->
+   <div id="completion-modal" class="fixed inset-0 bg-black/70 flex items-center justify-center p-4 hidden z-50">
+    <div class="bg-gradient-to-br from-purple-600 to-blue-600 rounded-3xl p-8 max-w-md w-full text-center relative overflow-hidden">
+     <div id="confetti-container"></div>
+     <div class="text-6xl mb-4 bounce">
+      🎉
+     </div>
+     <h2 class="text-3xl font-bold text-white mb-2">Amazing!</h2>
+     <p id="completion-message" class="text-xl text-white/90 mb-4">You completed the level!</p>
+     <div id="earned-stars" class="flex justify-center gap-2 mb-6"><!-- Stars -->
+     </div>
+     <div class="flex gap-3 justify-center"><button onclick="showLevelSelect()" class="px-6 py-3 bg-white/20 hover:bg-white/30 text-white font-bold rounded-xl transition-all"> 📋 Levels </button> <button id="next-level-btn" onclick="nextLevel()" class="px-6 py-3 bg-white text-purple-600 font-bold rounded-xl hover:scale-105 transition-all"> Next Level → </button>
+     </div>
+    </div>
+   </div>
+  </div>
+  <script>
+    // Default configuration
+    const defaultConfig = {
+      game_title: "mBlock Blocks Discovery",
+      welcome_message: "Learn coding blocks through fun puzzles!",
+      encouragement_text: "Great job, young coder!",
+      primary_color: "#4C97FF",
+      secondary_color: "#1a1a2e",
+      text_color: "#ffffff",
+      accent_color: "#FFBF00",
+      surface_color: "#16213e"
+    };
+
+    let config = { ...defaultConfig };
+    let playerData = null;
+    let allPlayerData = [];
+    let currentLevel = 1;
+    let draggedElement = null;
+
+    // Level definitions
+    const levels = [
+      {
+        id: 1,
+        title: "Meet Motion Blocks!",
+        instruction: "Motion blocks make sprites MOVE! Drag the 'Move 10 steps' block to the drop zone.",
+        type: "drag-match",
+        category: "motion",
+        blocks: [
+          { text: "move 10 steps", category: "motion", correct: true },
+          { text: "say Hello!", category: "looks", correct: false },
+          { text: "play sound", category: "sound", correct: false }
+        ],
+        hint: "Motion blocks are BLUE! 💙"
+      },
+      {
+        id: 2,
+        title: "Looks Blocks Magic!",
+        instruction: "Looks blocks change how sprites LOOK! Find and drag the Looks block.",
+        type: "drag-match",
+        category: "looks",
+        blocks: [
+          { text: "turn right 15°", category: "motion", correct: false },
+          { text: "change color effect", category: "looks", correct: true },
+          { text: "when clicked", category: "events", correct: false }
+        ],
+        hint: "Looks blocks are PURPLE! 💜"
+      },
+      {
+        id: 3,
+        title: "Sound Blocks!",
+        instruction: "Sound blocks make MUSIC and sounds! Which block plays a sound?",
+        type: "drag-match",
+        category: "sound",
+        blocks: [
+          { text: "start sound meow", category: "sound", correct: true },
+          { text: "go to x:0 y:0", category: "motion", correct: false },
+          { text: "hide", category: "looks", correct: false }
+        ],
+        hint: "Sound blocks are PINK! 💗"
+      },
+      {
+        id: 4,
+        title: "Events Start Everything!",
+        instruction: "Events blocks START your code! Find the 'when green flag clicked' block.",
+        type: "drag-match",
+        category: "events",
+        blocks: [
+          { text: "when 🏁 clicked", category: "events", correct: true },
+          { text: "wait 1 seconds", category: "control", correct: false },
+          { text: "glide to x:0 y:0", category: "motion", correct: false }
+        ],
+        hint: "Events blocks are YELLOW! 💛"
+      },
+      {
+        id: 5,
+        title: "Control the Flow!",
+        instruction: "Control blocks decide WHEN and HOW LONG things happen. Find the repeat block!",
+        type: "drag-match",
+        category: "control",
+        blocks: [
+          { text: "repeat 10", category: "control", correct: true },
+          { text: "ask and wait", category: "sensing", correct: false },
+          { text: "switch costume", category: "looks", correct: false }
+        ],
+        hint: "Control blocks are ORANGE! 🧡"
+      },
+      {
+        id: 6,
+        title: "Block Color Quiz!",
+        instruction: "Match each block to its correct color category!",
+        type: "color-match",
+        pairs: [
+          { block: "move 10 steps", category: "motion", color: "Blue" },
+          { block: "say Hello!", category: "looks", color: "Purple" },
+          { block: "play drum", category: "sound", color: "Pink" }
+        ]
+      },
+      {
+        id: 7,
+        title: "Build a Sequence!",
+        instruction: "Put these blocks in order to make a sprite move and speak!",
+        type: "sequence",
+        correctOrder: [
+          { text: "when 🏁 clicked", category: "events" },
+          { text: "move 10 steps", category: "motion" },
+          { text: "say Hello!", category: "looks" }
+        ]
+      },
+      {
+        id: 8,
+        title: "Sensing the World!",
+        instruction: "Sensing blocks let sprites DETECT things! Find the sensing block.",
+        type: "drag-match",
+        category: "sensing",
+        blocks: [
+          { text: "touching mouse?", category: "sensing", correct: true },
+          { text: "forever", category: "control", correct: false },
+          { text: "broadcast message", category: "events", correct: false }
+        ],
+        hint: "Sensing blocks are LIGHT BLUE! 💎"
+      },
+      {
+        id: 9,
+        title: "Block Categories Review!",
+        instruction: "Sort these blocks into their correct categories!",
+        type: "sorting",
+        blocks: [
+          { text: "move 10 steps", category: "motion" },
+          { text: "say Hello!", category: "looks" },
+          { text: "wait 1 sec", category: "control" },
+          { text: "when clicked", category: "events" }
+        ]
+      },
+      {
+        id: 10,
+        title: "Master Challenge!",
+        instruction: "Create a complete program! Arrange all blocks to make a dancing sprite!",
+        type: "sequence",
+        correctOrder: [
+          { text: "when 🏁 clicked", category: "events" },
+          { text: "repeat 4", category: "control" },
+          { text: "move 10 steps", category: "motion" },
+          { text: "turn right 90°", category: "motion" },
+          { text: "play sound pop", category: "sound" }
+        ]
+      }
+    ];
+
+    // Data SDK handler
+    const dataHandler = {
+      onDataChanged(data) {
+        allPlayerData = data;
+        const nameInput = document.getElementById('player-name-input');
+        if (nameInput && nameInput.value) {
+          playerData = data.find(p => p.player_name === nameInput.value) || null;
+          if (playerData) {
+            updateStarsDisplay();
+            renderLevels();
+          }
+        }
+      }
+    };
+
+    // Element SDK initialization
+    async function initApp() {
+      // Initialize Element SDK
+      if (window.elementSdk) {
+        window.elementSdk.init({
+          defaultConfig,
+          onConfigChange: async (newConfig) => {
+            config = { ...defaultConfig, ...newConfig };
+            applyConfig();
+          },
+          mapToCapabilities: (cfg) => ({
+            recolorables: [
+              {
+                get: () => cfg.primary_color || defaultConfig.primary_color,
+                set: (v) => { cfg.primary_color = v; window.elementSdk.setConfig({ primary_color: v }); }
+              },
+              {
+                get: () => cfg.secondary_color || defaultConfig.secondary_color,
+                set: (v) => { cfg.secondary_color = v; window.elementSdk.setConfig({ secondary_color: v }); }
+              },
+              {
+                get: () => cfg.text_color || defaultConfig.text_color,
+                set: (v) => { cfg.text_color = v; window.elementSdk.setConfig({ text_color: v }); }
+              },
+              {
+                get: () => cfg.accent_color || defaultConfig.accent_color,
+                set: (v) => { cfg.accent_color = v; window.elementSdk.setConfig({ accent_color: v }); }
+              },
+              {
+                get: () => cfg.surface_color || defaultConfig.surface_color,
+                set: (v) => { cfg.surface_color = v; window.elementSdk.setConfig({ surface_color: v }); }
+              }
+            ],
+            borderables: [],
+            fontEditable: undefined,
+            fontSizeable: undefined
+          }),
+          mapToEditPanelValues: (cfg) => new Map([
+            ["game_title", cfg.game_title || defaultConfig.game_title],
+            ["welcome_message", cfg.welcome_message || defaultConfig.welcome_message],
+            ["encouragement_text", cfg.encouragement_text || defaultConfig.encouragement_text]
+          ])
+        });
+      }
+
+      // Initialize Data SDK
+      if (window.dataSdk) {
+        await window.dataSdk.init(dataHandler);
+      }
+
+      applyConfig();
+      renderLevels();
+    }
+
+    function applyConfig() {
+      const title = document.getElementById('main-title');
+      const welcome = document.getElementById('welcome-text');
+      const app = document.getElementById('app');
+
+      if (title) title.textContent = config.game_title || defaultConfig.game_title;
+      if (welcome) welcome.textContent = config.welcome_message || defaultConfig.welcome_message;
+      if (app) app.style.background = `linear-gradient(135deg, ${config.secondary_color || defaultConfig.secondary_color} 0%, ${config.surface_color || defaultConfig.surface_color} 50%, ${config.primary_color || defaultConfig.primary_color}40 100%)`;
+      
+      document.querySelectorAll('h1, h2, h3, p, span, label').forEach(el => {
+        if (!el.classList.contains('text-yellow-400') && !el.classList.contains('text-blue-200')) {
+          el.style.color = config.text_color || defaultConfig.text_color;
+        }
+      });
+    }
+
+    async function startGame() {
+      const nameInput = document.getElementById('player-name-input');
+      const playerName = nameInput.value.trim() || 'Explorer';
+      
+      // Check if player exists
+      playerData = allPlayerData.find(p => p.player_name === playerName);
+      
+      if (!playerData && window.dataSdk) {
+        if (allPlayerData.length >= 999) {
+          showInlineMessage('Max players reached!');
+          return;
+        }
+        const result = await window.dataSdk.create({
+          player_name: playerName,
+          current_level: 1,
+          stars_earned: 0,
+          completed_levels: '',
+          last_played: new Date().toISOString()
+        });
+        if (!result.isOk) {
+          console.error('Failed to create player');
+        }
+      }
+      
+      document.getElementById('player-display').textContent = playerName;
+      showLevelSelect();
+    }
+
+    function showLevelSelect() {
+      hideAllScreens();
+      document.getElementById('level-screen').classList.remove('hidden');
+      document.getElementById('completion-modal').classList.add('hidden');
+      updateStarsDisplay();
+      renderLevels();
+    }
+
+    function hideAllScreens() {
+      document.getElementById('welcome-screen').classList.add('hidden');
+      document.getElementById('level-screen').classList.add('hidden');
+      document.getElementById('game-screen').classList.add('hidden');
+    }
+
+    function updateStarsDisplay() {
+      const totalStars = playerData ? playerData.stars_earned : 0;
+      document.getElementById('total-stars').textContent = totalStars;
+    }
+
+    function renderLevels() {
+      const grid = document.getElementById('levels-grid');
+      const completedLevels = playerData ? (playerData.completed_levels || '').split(',').filter(Boolean).map(Number) : [];
+      const maxUnlocked = completedLevels.length > 0 ? Math.max(...completedLevels) + 1 : 1;
+
+      grid.innerHTML = levels.map((level, idx) => {
+        const isCompleted = completedLevels.includes(level.id);
+        const isLocked = level.id > maxUnlocked;
+        const stars = isCompleted ? 3 : 0;
+        
+        return `
+          <div class="level-card ${isLocked ? 'locked cursor-not-allowed' : 'cursor-pointer'} bg-white/10 backdrop-blur rounded-2xl p-4 text-center"
+               onclick="${isLocked ? '' : `startLevel(${level.id})`}">
+            <div class="text-4xl mb-2">${isLocked ? '🔒' : isCompleted ? '✅' : getCategoryEmoji(level.category || 'events')}</div>
+            <div class="text-lg font-bold text-white mb-1">Level ${level.id}</div>
+            <div class="text-sm text-blue-200 mb-2">${level.title}</div>
+            <div class="flex justify-center gap-1">
+              ${[1,2,3].map(i => `<span class="text-lg ${i <= stars ? 'text-yellow-400' : 'text-gray-600'}">★</span>`).join('')}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function getCategoryEmoji(category) {
+      const emojis = {
+        motion: '🏃',
+        looks: '👀',
+        sound: '🔊',
+        events: '🏁',
+        control: '🔄',
+        sensing: '👆'
+      };
+      return emojis[category] || '🧩';
+    }
+
+    function startLevel(levelId) {
+      currentLevel = levelId;
+      const level = levels.find(l => l.id === levelId);
+      if (!level) return;
+
+      hideAllScreens();
+      document.getElementById('game-screen').classList.remove('hidden');
+      document.getElementById('feedback-area').classList.add('hidden');
+      
+      document.getElementById('level-indicator').textContent = `Level ${levelId}`;
+      document.getElementById('level-title').textContent = level.title;
+      document.getElementById('level-instruction').textContent = level.instruction;
+
+      renderGameContent(level);
+    }
+
+    function renderGameContent(level) {
+      const gameArea = document.getElementById('game-area');
+      
+      switch(level.type) {
+        case 'drag-match':
+          renderDragMatch(gameArea, level);
+          break;
+        case 'color-match':
+          renderColorMatch(gameArea, level);
+          break;
+        case 'sequence':
+          renderSequence(gameArea, level);
+          break;
+        case 'sorting':
+          renderSorting(gameArea, level);
+          break;
+        default:
+          renderDragMatch(gameArea, level);
+      }
+    }
+
+    function renderDragMatch(container, level) {
+      const shuffled = [...level.blocks].sort(() => Math.random() - 0.5);
+      
+      container.innerHTML = `
+        <div class="flex flex-col items-center gap-6">
+          <div class="text-center mb-2">
+            <p class="text-blue-300 text-sm">${level.hint || ''}</p>
+          </div>
+          
+          <div class="drop-zone w-64 h-20 border-4 border-dashed border-white/30 rounded-xl flex items-center justify-center"
+               ondragover="handleDragOver(event)" ondrop="handleDrop(event, '${level.category}')">
+            <span class="text-white/50 text-lg">Drop here!</span>
+          </div>
+          
+          <div class="flex flex-wrap justify-center gap-3 mt-4">
+            ${shuffled.map((block, idx) => `
+              <div class="draggable block-${block.category} mblock-shape px-4 py-3 text-white font-bold shadow-lg"
+                   draggable="true" data-category="${block.category}" data-correct="${block.correct}"
+                   ondragstart="handleDragStart(event)">
+                ${block.text}
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderColorMatch(container, level) {
+      let matches = 0;
+      const pairs = level.pairs;
+      
+      container.innerHTML = `
+        <div class="space-y-4">
+          ${pairs.map((pair, idx) => `
+            <div class="flex items-center justify-between gap-4 bg-white/5 rounded-xl p-3">
+              <div class="block-${pair.category} mblock-shape px-4 py-2 text-white font-bold">
+                ${pair.block}
+              </div>
+              <select class="color-select px-4 py-2 rounded-xl bg-white/90 text-gray-800 font-bold" data-answer="${pair.color}" onchange="checkColorMatch(this)">
+                <option value="">Pick color...</option>
+                <option value="Blue">💙 Blue</option>
+                <option value="Purple">💜 Purple</option>
+                <option value="Pink">💗 Pink</option>
+                <option value="Yellow">💛 Yellow</option>
+                <option value="Orange">🧡 Orange</option>
+              </select>
+            </div>
+          `).join('')}
+        </div>
+        <div id="match-counter" class="text-center mt-4 text-white">Matched: 0/${pairs.length}</div>
+      `;
+    }
+
+    function checkColorMatch(select) {
+      const answer = select.dataset.answer;
+      const selected = select.value;
+      
+      if (selected === answer) {
+        select.classList.add('ring-4', 'ring-green-400');
+        select.disabled = true;
+        
+        const allSelects = document.querySelectorAll('.color-select');
+        const matched = [...allSelects].filter(s => s.disabled).length;
+        document.getElementById('match-counter').textContent = `Matched: ${matched}/${allSelects.length}`;
+        
+        if (matched === allSelects.length) {
+          setTimeout(() => completeLevel(), 500);
+        }
+      } else if (selected) {
+        select.classList.add('ring-4', 'ring-red-400');
+        setTimeout(() => select.classList.remove('ring-4', 'ring-red-400'), 500);
+      }
+    }
+
+    function renderSequence(container, level) {
+      const shuffled = [...level.correctOrder].sort(() => Math.random() - 0.5);
+      
+      container.innerHTML = `
+        <div class="flex flex-col lg:flex-row gap-6">
+          <div class="flex-1">
+            <h4 class="text-white font-bold mb-3">📦 Available Blocks:</h4>
+            <div id="block-source" class="flex flex-wrap gap-2 min-h-24 bg-white/5 rounded-xl p-3">
+              ${shuffled.map((block, idx) => `
+                <div class="draggable block-${block.category} mblock-shape px-4 py-2 text-white font-bold text-sm"
+                     draggable="true" data-text="${block.text}" data-category="${block.category}"
+                     ondragstart="handleSequenceDragStart(event)">
+                  ${block.text}
+                </div>
+              `).join('')}
+            </div>
+          </div>
+          
+          <div class="flex-1">
+            <h4 class="text-white font-bold mb-3">📝 Your Program:</h4>
+            <div id="sequence-target" class="flex flex-col gap-2 min-h-40 bg-white/10 rounded-xl p-3 border-2 border-dashed border-white/30"
+                 ondragover="handleDragOver(event)" ondrop="handleSequenceDrop(event)">
+              <span class="text-white/50 text-center py-4">Drag blocks here in order!</span>
+            </div>
+          </div>
+        </div>
+        
+        <button onclick="checkSequence()" class="mt-4 w-full py-3 bg-green-500 hover:bg-green-600 text-white font-bold rounded-xl transition-all">
+          ✓ Check My Code!
+        </button>
+      `;
+    }
+
+    function renderSorting(container, level) {
+      const shuffled = [...level.blocks].sort(() => Math.random() - 0.5);
+      const categories = ['motion', 'looks', 'control', 'events'];
+      
+      container.innerHTML = `
+        <div class="space-y-4">
+          <div class="bg-white/5 rounded-xl p-3">
+            <h4 class="text-white font-bold mb-2">📦 Blocks to sort:</h4>
+            <div id="sort-source" class="flex flex-wrap gap-2">
+              ${shuffled.map(block => `
+                <div class="draggable block-${block.category} mblock-shape px-3 py-2 text-white font-bold text-sm"
+                     draggable="true" data-category="${block.category}" data-text="${block.text}"
+                     ondragstart="handleSortDragStart(event)">
+                  ${block.text}
+                </div>
+              `).join('')}
+            </div>
+          </div>
+          
+          <div class="grid grid-cols-2 gap-3">
+            ${categories.map(cat => `
+              <div class="sort-zone bg-white/10 rounded-xl p-3 border-2 border-dashed border-${cat === 'motion' ? 'blue' : cat === 'looks' ? 'purple' : cat === 'control' ? 'orange' : 'yellow'}-400/50"
+                   data-category="${cat}" ondragover="handleDragOver(event)" ondrop="handleSortDrop(event, '${cat}')">
+                <div class="text-white font-bold text-sm mb-2 capitalize">${cat} ${getCategoryEmoji(cat)}</div>
+                <div class="sort-items flex flex-wrap gap-1 min-h-10"></div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+        
+        <button onclick="checkSorting()" class="mt-4 w-full py-3 bg-green-500 hover:bg-green-600 text-white font-bold rounded-xl transition-all">
+          ✓ Check Sorting!
+        </button>
+      `;
+    }
+
+    // Drag and Drop handlers
+    function handleDragStart(e) {
+      draggedElement = e.target;
+      e.target.style.opacity = '0.5';
+    }
+
+    function handleDragOver(e) {
+      e.preventDefault();
+      e.currentTarget.classList.add('highlight');
+    }
+
+    function handleDrop(e, targetCategory) {
+      e.preventDefault();
+      e.currentTarget.classList.remove('highlight');
+      
+      if (!draggedElement) return;
+      
+      const isCorrect = draggedElement.dataset.correct === 'true';
+      draggedElement.style.opacity = '1';
+      
+      if (isCorrect) {
+        e.currentTarget.innerHTML = '';
+        e.currentTarget.appendChild(draggedElement.cloneNode(true));
+        e.currentTarget.classList.add('bg-green-500/20', 'border-green-400');
+        draggedElement.remove();
+        setTimeout(() => completeLevel(), 500);
+      } else {
+        showFeedback(false, "Try again! Look at the block's color. 🎨");
+        draggedElement.classList.add('shake');
+        setTimeout(() => draggedElement.classList.remove('shake'), 500);
+      }
+      
+      draggedElement = null;
+    }
+
+    function handleSequenceDragStart(e) {
+      draggedElement = e.target;
+      e.target.style.opacity = '0.5';
+    }
+
+    function handleSequenceDrop(e) {
+      e.preventDefault();
+      e.currentTarget.classList.remove('highlight');
+      
+      if (!draggedElement) return;
+      
+      const target = document.getElementById('sequence-target');
+      const placeholder = target.querySelector('span');
+      if (placeholder) placeholder.remove();
+      
+      const clone = draggedElement.cloneNode(true);
+      clone.style.opacity = '1';
+      clone.ondblclick = function() { this.remove(); };
+      target.appendChild(clone);
+      
+      draggedElement.remove();
+      draggedElement = null;
+    }
+
+    function handleSortDragStart(e) {
+      draggedElement = e.target;
+      e.target.style.opacity = '0.5';
+    }
+
+    function handleSortDrop(e, targetCategory) {
+      e.preventDefault();
+      e.currentTarget.classList.remove('highlight');
+      
+      if (!draggedElement) return;
+      
+      const blockCategory = draggedElement.dataset.category;
+      const itemsContainer = e.currentTarget.querySelector('.sort-items');
+      
+      const clone = draggedElement.cloneNode(true);
+      clone.style.opacity = '1';
+      clone.draggable = false;
+      clone.dataset.placed = targetCategory;
+      itemsContainer.appendChild(clone);
+      
+      draggedElement.remove();
+      draggedElement = null;
+    }
+
+    function checkSequence() {
+      const target = document.getElementById('sequence-target');
+      const placed = [...target.querySelectorAll('.draggable')];
+      const level = levels.find(l => l.id === currentLevel);
+      
+      if (placed.length !== level.correctOrder.length) {
+        showFeedback(false, `Place all ${level.correctOrder.length} blocks! You have ${placed.length}.`);
+        return;
+      }
+      
+      let correct = true;
+      placed.forEach((block, idx) => {
+        if (block.dataset.text !== level.correctOrder[idx].text) {
+          correct = false;
+        }
+      });
+      
+      if (correct) {
+        completeLevel();
+      } else {
+        showFeedback(false, "Almost! Check the order of your blocks. Events first! 🏁");
+      }
+    }
+
+    function checkSorting() {
+      const sortZones = document.querySelectorAll('.sort-zone');
+      let allCorrect = true;
+      let totalPlaced = 0;
+      
+      sortZones.forEach(zone => {
+        const expectedCategory = zone.dataset.category;
+        const items = zone.querySelectorAll('.sort-items .draggable');
+        totalPlaced += items.length;
+        
+        items.forEach(item => {
+          if (item.dataset.category !== expectedCategory) {
+            allCorrect = false;
+            item.classList.add('ring-2', 'ring-red-400');
+          } else {
+            item.classList.add('ring-2', 'ring-green-400');
+          }
+        });
+      });
+      
+      const level = levels.find(l => l.id === currentLevel);
+      if (totalPlaced < level.blocks.length) {
+        showFeedback(false, "Sort all the blocks first!");
+        return;
+      }
+      
+      if (allCorrect) {
+        completeLevel();
+      } else {
+        showFeedback(false, "Some blocks are in the wrong category. Check the colors! 🎨");
+      }
+    }
+
+    function showFeedback(success, message) {
+      const feedback = document.getElementById('feedback-area');
+      const content = document.getElementById('feedback-content');
+      
+      feedback.classList.remove('hidden');
+      content.className = `rounded-2xl p-4 ${success ? 'bg-green-500/20' : 'bg-red-500/20'}`;
+      content.innerHTML = `
+        <div class="flex items-center justify-center gap-3">
+          <span class="text-3xl">${success ? '✅' : '❌'}</span>
+          <span class="text-white font-bold">${message}</span>
+        </div>
+      `;
+      
+      if (!success) {
+        setTimeout(() => feedback.classList.add('hidden'), 2000);
+      }
+    }
+
+    async function completeLevel() {
+      const modal = document.getElementById('completion-modal');
+      const starsContainer = document.getElementById('earned-stars');
+      const message = document.getElementById('completion-message');
+      
+      // Show stars
+      starsContainer.innerHTML = [1,2,3].map((i, idx) => 
+        `<span class="star text-4xl text-yellow-400" style="animation-delay: ${idx * 0.2}s">⭐</span>`
+      ).join('');
+      
+      message.textContent = config.encouragement_text || defaultConfig.encouragement_text;
+      
+      // Create confetti
+      const confettiContainer = document.getElementById('confetti-container');
+      confettiContainer.innerHTML = '';
+      const colors = ['#FF6B6B', '#4ECDC4', '#FFE66D', '#95E1D3', '#F38181'];
+      for (let i = 0; i < 20; i++) {
+        const piece = document.createElement('div');
+        piece.className = 'confetti-piece';
+        piece.style.left = `${Math.random() * 100}%`;
+        piece.style.top = '0';
+        piece.style.backgroundColor = colors[Math.floor(Math.random() * colors.length)];
+        piece.style.animationDelay = `${Math.random() * 0.5}s`;
+        confettiContainer.appendChild(piece);
+      }
+      
+      modal.classList.remove('hidden');
+      
+      // Update progress
+      if (playerData && window.dataSdk) {
+        const completedLevels = (playerData.completed_levels || '').split(',').filter(Boolean).map(Number);
+        if (!completedLevels.includes(currentLevel)) {
+          completedLevels.push(currentLevel);
+          const newStars = playerData.stars_earned + 3;
+          
+          const result = await window.dataSdk.update({
+            ...playerData,
+            current_level: Math.max(playerData.current_level, currentLevel + 1),
+            stars_earned: newStars,
+            completed_levels: completedLevels.join(','),
+            last_played: new Date().toISOString()
+          });
+          
+          if (!result.isOk) {
+            console.error('Failed to update progress');
+          }
+        }
+      }
+      
+      // Hide/show next level button
+      const nextBtn = document.getElementById('next-level-btn');
+      nextBtn.style.display = currentLevel < levels.length ? 'block' : 'none';
+    }
+
+    function nextLevel() {
+      if (currentLevel < levels.length) {
+        startLevel(currentLevel + 1);
+        document.getElementById('completion-modal').classList.add('hidden');
+      }
+    }
+
+    async function resetProgress() {
+      if (playerData && window.dataSdk) {
+        const result = await window.dataSdk.update({
+          ...playerData,
+          current_level: 1,
+          stars_earned: 0,
+          completed_levels: '',
+          last_played: new Date().toISOString()
+        });
+        
+        if (result.isOk) {
+          showInlineMessage('Progress reset!');
+        }
+      }
+    }
+
+    function showInlineMessage(msg) {
+      const toast = document.createElement('div');
+      toast.className = 'fixed bottom-4 left-1/2 transform -translate-x-1/2 bg-white/90 text-gray-800 px-6 py-3 rounded-full font-bold shadow-lg z-50';
+      toast.textContent = msg;
+      document.body.appendChild(toast);
+      setTimeout(() => toast.remove(), 2000);
+    }
+
+    // Initialize
+    initApp();
+  </script>
+ <script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'9ca87adbc0b99359',t:'MTc3MDUyNTk1MS4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
